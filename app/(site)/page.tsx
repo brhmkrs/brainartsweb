@@ -44,7 +44,7 @@ export default function Home() {
           <p className="mt-5 text-2xl leading-snug font-medium">{t.hero.lead}</p>
           <p className="soft mt-4 text-lg">{t.hero.body}</p>
           <div className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-4">
-            <Link href="/demo" className="btn">{t.nav.demo}</Link>
+            <Link href="/demo" className="btn"><Star />{t.nav.demo}</Link>
             <a href="#layer" className="link">{t.hero.next}</a>
           </div>
         </div>
@@ -82,11 +82,11 @@ export default function Home() {
         <div>
           <h2 className="display metal">{t.closing.title}</h2>
           <p className="soft mt-4 mb-8 text-lg">{t.closing.body}</p>
-          <Link href="/demo" className="btn">{t.nav.demo}</Link>
+          <Link href="/demo" className="btn"><Star />{t.nav.demo}</Link>
         </div>
       </section>
 
-      <nav className="rail" data-show={(LOBES as string[]).includes(active)} aria-label={t.nav.features}>
+      <nav className="rail" data-show={(LOBES as string[]).includes(active)} aria-label={t.nav.sections}>
         {LOBES.map((l) => <a key={l} href={`#${l}`} aria-current={active === l}>{t.lobes[l].verb}</a>)}
       </nav>
     </div>

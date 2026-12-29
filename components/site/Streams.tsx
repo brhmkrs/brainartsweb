@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-hooks/immutability -- three.js uniforms are mutated every frame by design */
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -77,27 +78,79 @@ export function Streams({ target, still }: { target: React.RefObject<THREE.Group
   return <points geometry={geo} material={mat} frustumCulled={false} renderOrder={2} />;
 }
 
-// Loose splinters of the same metal, drifting around the brain.
+// Loose splinters of the same metal, drifting around the brain. A flat triangle mirrors a single spot of the studio
+// and often looks like dull grey paper, so each splinter is a many-sided chip that tumbles and catches light.
+function chip() {
+  // a long, slightly crooked double-ended crystal: 6 sides, two shoulders, two tips
+  const ring = (y: number, r: number, turn: number) => Array.from({ length: 6 }, (_, i) => { const a = (i / 6) * Math.PI * 2 + turn, k = r * (i % 2 ? 0.72 : 1); return [Math.cos(a) * k, y, Math.sin(a) * k]; });
+  const a = ring(0.32, 0.3, 0), b = ring(-0.26, 0.36, 0.45), top = [0.08, 1, -0.05], end = [-0.06, -0.85, 0.07], v: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const n = (i + 1) % 6;
+    v.push(...top, ...a[n], ...a[i], ...a[i], ...a[n], ...b[i], ...b[i], ...a[n], ...b[n], ...b[i], ...b[n], ...end);
+  }
+  return new Float32Array(v);
+}
+
+// repeatable random numbers, so the cloud looks the same on every visit
+function random(seed: number) {
+  let n = seed;
+  return () => ((n = (n * 16807) % 2147483647) - 1) / 2147483646;
+}
+
+function cloud(count: number) {
+  const r = random(11);
+  const at = new Float32Array(count * 4), spin = new Float32Array(count * 4), shape = new Float32Array(count * 2);
+  for (let i = 0; i < count; i++) {
+    const a = r() * Math.PI * 2, d = 2.2 + r() * 0.6;
+    // w: size. Flattened towards the viewer so none of them drifts up to the lens.
+    at.set([Math.cos(a) * d, (r() - 0.5) * 3.1, Math.sin(a) * d * 0.7 - 0.3, 0.022 + r() ** 3 * 0.062], i * 4);
+    spin.set([r() - 0.5, r() - 0.5, r() - 0.5, 0.35 + r() * 0.75], i * 4);
+    shape.set([0.55 + r() * 0.7, 0.35 + r() * 0.5], i * 2);
+  }
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(chip(), 3));
+  geo.setAttribute("aAt", new THREE.InstancedBufferAttribute(at, 4));
+  geo.setAttribute("aSpin", new THREE.InstancedBufferAttribute(spin, 4));
+  geo.setAttribute("aShape", new THREE.InstancedBufferAttribute(shape, 2));
+  geo.instanceCount = count;
+  return geo;
+}
+
 export function Splinters({ target, still, count }: { target: React.RefObject<THREE.Group | null>; still: boolean; count: number }) {
   const g = useRef<THREE.Group>(null);
-  const ref = useRef<THREE.InstancedMesh>(null);
-  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: "#b8b8b8", metalness: 1, roughness: 0, envMapIntensity: 1.5, flatShading: true }), []);
-  useEffect(() => {
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
-    let seed = 11;
-    const r = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-    for (let i = 0; i < count; i++) {
-      const a = r() * Math.PI * 2, d = 2.15 + r() * 0.6, s = 0.014 + r() ** 3 * 0.07;
-      m.compose(new THREE.Vector3(Math.cos(a) * d, (r() - 0.5) * 3.1, Math.sin(a) * d), q.setFromEuler(e.set(r() * 6, r() * 6, r() * 6)), new THREE.Vector3(s, s * (1 + r() * 2.5), s * 0.5));
-      ref.current!.setMatrixAt(i, m);
-    }
-    ref.current!.instanceMatrix.needsUpdate = true;
+  const { geo, mat, time } = useMemo(() => {
+    const geo = cloud(count);
+    const time = { value: 4 };
+    const mat = new THREE.MeshStandardMaterial({ color: "#c4c7cc", metalness: 1, roughness: 0.04, envMapIntensity: 1.7, flatShading: true });
+    mat.onBeforeCompile = (s) => {
+      s.uniforms.uTime = time;
+      s.vertexShader = s.vertexShader
+        .replace("#include <common>", `#include <common>
+          attribute vec4 aAt, aSpin; attribute vec2 aShape; uniform float uTime;`)
+        .replace("#include <begin_vertex>", `
+          vec3 k = normalize(aSpin.xyz + 1e-3), q = position * vec3(aShape.x, 1.25, aShape.y) * aAt.w;
+          float an = uTime * aSpin.w + aSpin.x * 40., cs = cos(an), sn = sin(an);
+          vec3 transformed = q * cs + cross(k, q) * sn + k * dot(k, q) * (1. - cs) + aAt.xyz;`);
+      s.fragmentShader = s.fragmentShader.replace("#include <opaque_fragment>", `
+        // neutral silver, more contrast between neighbouring faces, and a hard glint when a face swings past the key light
+        float lum = dot(outgoingLight, vec3(.2126, .7152, .0722));
+        lum = .035 + 1.5 * pow(lum, 1.25);
+        vec3 R = reflect(-normalize(vViewPosition), normalize(normal));
+        lum += 2.4 * pow(max(dot(R, normalize(vec3(.35, .75, .55))), 0.), 14.) + .9 * pow(max(dot(R, normalize(vec3(-.8, .2, .5))), 0.), 10.);
+        outgoingLight = vec3(.97, .985, 1.03) * lum;
+        #include <opaque_fragment>`);
+    };
+    return { geo, mat, time };
   }, [count]);
+  useEffect(() => () => { geo.dispose(); mat.dispose(); }, [geo, mat]);
   useFrame((s) => {
     if (!g.current || !target.current) return;
     g.current.position.copy(target.current.position);
     g.current.scale.setScalar(target.current.scale.x);
-    if (!still) { g.current.rotation.y = s.clock.elapsedTime * 0.05; g.current.rotation.x = Math.sin(s.clock.elapsedTime * 0.09) * 0.08; }
+    if (still) return;
+    time.value = s.clock.elapsedTime;
+    g.current.rotation.y = s.clock.elapsedTime * 0.05;
+    g.current.rotation.x = Math.sin(s.clock.elapsedTime * 0.09) * 0.08;
   });
-  return <group ref={g}><instancedMesh ref={ref} args={[undefined, mat, count]} frustumCulled={false}><tetrahedronGeometry args={[1, 0]} /></instancedMesh></group>;
+  return <group ref={g}><mesh geometry={geo} material={mat} frustumCulled={false} /></group>;
 }

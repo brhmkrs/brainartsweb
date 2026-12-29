@@ -35,7 +35,7 @@ export function Header() {
     addEventListener("keydown", esc);
     return () => { document.body.style.overflow = ""; removeEventListener("keydown", esc); };
   }, [open]);
-  const links = [["/ozellikler", t.nav.features], ["/hakkinda", t.nav.about]] as const;
+  const links = [["/hakkinda", t.nav.about]] as const;
   return (
     <>
       <header className="bar" ref={bar}>

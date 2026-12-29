@@ -7,7 +7,7 @@ const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin", "latin-
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.brainarts.com.tr"),
   title: { default: "BrainArts | ERP’nizin üstünde çalışan akıl katmanı", template: "%s | BrainArts" },
-  description: "Yapay zekâ ajanları ürün ağacınızı doğru okur, maliyeti ve karbonu hesaplar, sonucun nereden geldiğini gösterir.",
+  description: "Yapay zekâ ajanlarınız ürünlerinizi tanır, maliyetini ve karbonunu hesaplar, değişiklikleri size hazırlar. ERP’niz olduğu gibi kalır.",
   openGraph: { type: "website", locale: "tr_TR", siteName: "BrainArts" },
 };
 export const viewport: Viewport = { themeColor: "#040507" };
