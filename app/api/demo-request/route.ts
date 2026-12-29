@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
-// Needs RESEND_API_KEY. DEMO_FROM must be an address on a domain verified in Resend.
+// Needs RESEND_API_KEY. Until brainarts.com.tr is verified in Resend, mail leaves from its shared address
+// and reaches only the address the Resend account was opened with. After verification set DEMO_FROM.
 const TO = process.env.DEMO_TO ?? "brainfo@brainarts.com.tr";
-const FROM = process.env.DEMO_FROM ?? "BrainArts <site@brainarts.com.tr>";
+const FROM = process.env.DEMO_FROM ?? "BrainArts <onboarding@resend.dev>";
 const LIMITS = { name: 120, email: 200, company: 160, message: 3000 } as const;
 
 export async function POST(request: NextRequest) {
@@ -38,7 +39,10 @@ export async function POST(request: NextRequest) {
       }),
       signal: AbortSignal.timeout(10_000),
     });
-    if (!r.ok) { console.error("demo-request: mail service answered", r.status); return NextResponse.json({ error: "send_failed" }, { status: 502 }); }
+    if (!r.ok) {
+      console.error("demo-request: mail service answered", r.status);
+      return NextResponse.json({ error: "send_failed", upstream: r.status }, { status: 502 });
+    }
   } catch {
     console.error("demo-request: mail service unreachable");
     return NextResponse.json({ error: "send_failed" }, { status: 502 });
