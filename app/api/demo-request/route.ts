@@ -1,56 +1,47 @@
 import { NextRequest, NextResponse } from "next/server";
 
+// Needs RESEND_API_KEY. DEMO_FROM must be an address on a domain verified in Resend.
+const TO = process.env.DEMO_TO ?? "brainfo@brainarts.com.tr";
+const FROM = process.env.DEMO_FROM ?? "BrainArts <site@brainarts.com.tr>";
+const LIMITS = { name: 120, email: 200, company: 160, message: 3000 } as const;
+
 export async function POST(request: NextRequest) {
-  try {
-    const body = await request.json();
-    const { name, email, company, message } = body;
+  let raw: Record<string, unknown>;
+  try { raw = await request.json(); } catch { return NextResponse.json({ error: "bad_json" }, { status: 400 }); }
+  if (!raw || typeof raw !== "object") return NextResponse.json({ error: "bad_json" }, { status: 400 });
 
-    // Validate required fields
-    if (!name || !email) {
-      return NextResponse.json(
-        { error: "Ad ve e-posta zorunludur" },
-        { status: 400 }
-      );
-    }
-
-    // Send email using a simple fetch to an email service
-    // For production, you'd use services like Resend, SendGrid, or Nodemailer
-
-    // For now, we'll create the email content and log it
-    // In production, replace this with actual email sending
-    const emailContent = {
-      to: "brainfo@brainarts.com.tr",
-      subject: `Demo Talebi: ${name} - ${company || "Şirket belirtilmedi"}`,
-      html: `
-        <h2>Yeni Demo Talebi</h2>
-        <p><strong>Ad Soyad:</strong> ${name}</p>
-        <p><strong>E-posta:</strong> ${email}</p>
-        <p><strong>Şirket:</strong> ${company || "Belirtilmedi"}</p>
-        <p><strong>Mesaj:</strong></p>
-        <p>${message || "Mesaj yok"}</p>
-        <hr>
-        <p><em>Bu e-posta BrainArts web sitesinden gönderilmiştir.</em></p>
-      `,
-    };
-
-    console.log("Demo request received:", emailContent);
-
-    // TODO: Implement actual email sending with your preferred service
-    // Example with Resend:
-    // const resend = new Resend(process.env.RESEND_API_KEY);
-    // await resend.emails.send({
-    //   from: 'noreply@brainarts.com.tr',
-    //   to: 'brainfo@brainarts.com.tr',
-    //   subject: emailContent.subject,
-    //   html: emailContent.html,
-    // });
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error("Error processing demo request:", error);
-    return NextResponse.json(
-      { error: "Bir hata oluştu" },
-      { status: 500 }
-    );
+  const v = {} as Record<keyof typeof LIMITS, string>;
+  for (const k of Object.keys(LIMITS) as (keyof typeof LIMITS)[]) {
+    const x = raw[k] ?? "";
+    if (typeof x !== "string" || x.length > LIMITS[k]) return NextResponse.json({ error: "invalid", field: k }, { status: 400 });
+    v[k] = x.trim();
   }
+  // single-line fields go into mail headers
+  if (!v.name || !/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(v.email) || /[\r\n]/.test(v.name + v.company)) {
+    return NextResponse.json({ error: "invalid" }, { status: 400 });
+  }
+  if (raw.website) return NextResponse.json({ error: "rejected" }, { status: 400 }); // hidden field, only bots fill it
+
+  const key = process.env.RESEND_API_KEY;
+  if (!key) {
+    console.error("demo-request: RESEND_API_KEY is not set, nothing was sent");
+    return NextResponse.json({ error: "not_configured" }, { status: 503 });
+  }
+  try {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: FROM, to: [TO], reply_to: v.email,
+        subject: `Demo talebi: ${v.company || v.name}`,
+        text: `Ad soyad: ${v.name}\nE-posta: ${v.email}\nŞirket: ${v.company || "-"}\n\n${v.message || "(mesaj yok)"}`,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!r.ok) { console.error("demo-request: mail service answered", r.status); return NextResponse.json({ error: "send_failed" }, { status: 502 }); }
+  } catch {
+    console.error("demo-request: mail service unreachable");
+    return NextResponse.json({ error: "send_failed" }, { status: 502 });
+  }
+  return NextResponse.json({ success: true });
 }
